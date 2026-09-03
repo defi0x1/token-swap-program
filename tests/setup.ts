@@ -13,7 +13,7 @@ import {
 
 export async function setup(
   connection: anchor.web3.Connection,
-  authority: anchor.web3.Keypair
+  authority: anchor.web3.Keypair,
 ) {
   const idl = require("../target/idl/swap.json");
 
@@ -22,23 +22,20 @@ export async function setup(
     commitment: "processed",
   });
 
-  const Program_ID = new anchor.web3.PublicKey(idl.metadata.address);
-  const program = new anchor.Program(
-    idl,
-    Program_ID,
-    provider
-  ) as Program<Swap>;
+  // Anchor 0.30+ embeds the program address in the IDL itself (idl.address),
+  // so it no longer needs to be passed separately here.
+  const program = new anchor.Program(idl, provider) as Program<Swap>;
   return program;
 }
 
 export async function createToken(
   connection: anchor.web3.Connection,
   authority: anchor.web3.Keypair,
-  decimals: number
+  decimals: number,
 ): Promise<anchor.web3.PublicKey> {
   const mintAddress = anchor.web3.Keypair.generate();
   const lamportsForMint = await connection.getMinimumBalanceForRentExemption(
-    MintLayout.span
+    MintLayout.span,
   );
   let tx = new anchor.web3.Transaction();
 
@@ -50,7 +47,7 @@ export async function createToken(
       fromPubkey: authority.publicKey,
       newAccountPubkey: mintAddress.publicKey,
       lamports: lamportsForMint,
-    })
+    }),
   );
   // Allocate wallet account
   tx.add(
@@ -59,8 +56,8 @@ export async function createToken(
       decimals,
       authority.publicKey,
       authority.publicKey,
-      TOKEN_PROGRAM_ID
-    )
+      TOKEN_PROGRAM_ID,
+    ),
   );
 
   const providerPaidTokenAccount = await getAssociatedTokenAddress(
@@ -68,15 +65,15 @@ export async function createToken(
     mintAddress.publicKey,
     false,
     TOKEN_PROGRAM_ID,
-    ASSOCIATED_TOKEN_PROGRAM_ID
+    ASSOCIATED_TOKEN_PROGRAM_ID,
   );
   tx.add(
     createAssociatedTokenAccountInstruction(
       authority.publicKey,
       providerPaidTokenAccount,
       mintAddress.publicKey,
-      mintAddress.publicKey
-    )
+      mintAddress.publicKey,
+    ),
   );
 
   await anchor.web3.sendAndConfirmTransaction(connection, tx, [
@@ -91,7 +88,7 @@ export async function mintTo(
   owner: anchor.web3.Keypair,
   authority: anchor.web3.Keypair,
   mintAddress: anchor.web3.PublicKey,
-  amount: number
+  amount: number,
 ): Promise<anchor.web3.PublicKey> {
   // Create a token account for the user and mint some tokens
   const associatedTokenAccount = await getAssociatedTokenAddress(
@@ -99,7 +96,7 @@ export async function mintTo(
     owner.publicKey,
     false,
     TOKEN_PROGRAM_ID,
-    ASSOCIATED_TOKEN_PROGRAM_ID
+    ASSOCIATED_TOKEN_PROGRAM_ID,
   );
   let tx = new anchor.web3.Transaction();
   const accountInfo = await connection.getAccountInfo(associatedTokenAccount);
@@ -111,8 +108,8 @@ export async function mintTo(
         owner.publicKey,
         mintAddress,
         TOKEN_PROGRAM_ID,
-        ASSOCIATED_TOKEN_PROGRAM_ID
-      )
+        ASSOCIATED_TOKEN_PROGRAM_ID,
+      ),
     );
   }
 
@@ -123,8 +120,8 @@ export async function mintTo(
       authority.publicKey,
       amount,
       [],
-      TOKEN_PROGRAM_ID
-    )
+      TOKEN_PROGRAM_ID,
+    ),
   );
   await anchor.web3.sendAndConfirmTransaction(connection, tx, [authority]);
   return associatedTokenAccount;
@@ -134,7 +131,7 @@ export async function transferSOL(
   connection: anchor.web3.Connection,
   authority: anchor.web3.Keypair,
   to: anchor.web3.PublicKey,
-  amount: number
+  amount: number,
 ): Promise<void> {
   const tx = new anchor.web3.Transaction();
   tx.add(
@@ -142,7 +139,7 @@ export async function transferSOL(
       fromPubkey: authority.publicKey,
       toPubkey: to,
       lamports: amount * anchor.web3.LAMPORTS_PER_SOL,
-    })
+    }),
   );
   await anchor.web3.sendAndConfirmTransaction(connection, tx, [authority]);
 }
@@ -150,11 +147,25 @@ export async function transferSOL(
 export async function airDrop(
   connection: anchor.web3.Connection,
   to: anchor.web3.PublicKey,
-  amount = 10
+  amount = 10,
 ) {
   const sig = await connection.requestAirdrop(
     to,
-    amount * anchor.web3.LAMPORTS_PER_SOL
+    amount * anchor.web3.LAMPORTS_PER_SOL,
   );
   await connection.confirmTransaction(sig);
+}
+
+// Minimal decimal <-> raw base-unit conversion, replacing the
+// @ethersproject/units dependency that was only used for this. Safe for the
+// amounts used in this test suite (well within Number.MAX_SAFE_INTEGER).
+export function toRawAmount(amount: number, decimals: number): number {
+  return Math.round(amount * 10 ** decimals);
+}
+
+export function fromRawAmount(
+  rawAmount: number | string,
+  decimals: number,
+): string {
+  return (Number(rawAmount) / 10 ** decimals).toString();
 }

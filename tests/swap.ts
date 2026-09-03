@@ -4,20 +4,24 @@ import {
   getAssociatedTokenAddress,
   TOKEN_PROGRAM_ID,
 } from "@solana/spl-token";
-import { formatUnits, parseUnits } from "@ethersproject/units";
 import { assert } from "chai";
-import { airDrop, createToken, mintTo, setup } from "./setup";
+import { airDrop, createToken, mintTo, setup, toRawAmount } from "./setup";
 
-describe("swap", async () => {
+describe("swap", () => {
   const connection = new anchor.web3.Connection(
     "http://127.0.0.1:8899",
-    "processed"
+    "processed",
   );
   const authority = anchor.web3.Keypair.generate();
   const user = anchor.web3.Keypair.generate();
   const masterAuthority = anchor.web3.Keypair.generate();
 
-  const program = await setup(connection, authority);
+  // `program` is set up inside before() rather than here: describe()
+  // callbacks run synchronously in mocha, so an `await` directly in the
+  // describe body (as this used to have) would return before any of the
+  // it()s below ever got registered, and the suite would silently report
+  // zero tests.
+  let program: Awaited<ReturnType<typeof setup>>;
   let mintAddress: anchor.web3.PublicKey;
   let associatedAccount: anchor.web3.PublicKey;
   let poolTokenAccount: anchor.web3.PublicKey;
@@ -32,6 +36,8 @@ describe("swap", async () => {
   const swapSolValue = 1;
 
   before(async () => {
+    program = await setup(connection, authority);
+
     // airdrop 10 SOL for each wallet
     await airDrop(connection, authority.publicKey);
     await airDrop(connection, user.publicKey);
@@ -39,7 +45,7 @@ describe("swap", async () => {
     const authorityBalance = await connection.getBalance(authority.publicKey);
     const userBalance = await connection.getBalance(user.publicKey);
     const masterAuthorityBalance = await connection.getBalance(
-      masterAuthority.publicKey
+      masterAuthority.publicKey,
     );
     assert.equal(authorityBalance, 10 * anchor.web3.LAMPORTS_PER_SOL);
     assert.equal(userBalance, 10 * anchor.web3.LAMPORTS_PER_SOL);
@@ -52,15 +58,15 @@ describe("swap", async () => {
       authority,
       authority,
       mintAddress,
-      10000000000
+      10000000000,
     );
     masterAuthorityTokenAccount = await getAssociatedTokenAddress(
       mintAddress,
-      masterAuthority.publicKey
+      masterAuthority.publicKey,
     );
     userTokenAccount = await getAssociatedTokenAddress(
       mintAddress,
-      user.publicKey
+      user.publicKey,
     );
     // find pda accounts
     poolConfigAccount = anchor.web3.PublicKey.findProgramAddressSync(
@@ -69,7 +75,7 @@ describe("swap", async () => {
         authority.publicKey.toBuffer(),
         mintAddress.toBuffer(),
       ],
-      program.programId
+      program.programId,
     )[0];
 
     poolTokenAccount = anchor.web3.PublicKey.findProgramAddressSync(
@@ -79,7 +85,7 @@ describe("swap", async () => {
         mintAddress.toBuffer(),
         poolConfigAccount.toBuffer(),
       ],
-      program.programId
+      program.programId,
     )[0];
 
     poolNativeAccount = anchor.web3.PublicKey.findProgramAddressSync(
@@ -89,7 +95,7 @@ describe("swap", async () => {
         mintAddress.toBuffer(),
         poolConfigAccount.toBuffer(),
       ],
-      program.programId
+      program.programId,
     )[0];
 
     console.log({
@@ -101,38 +107,31 @@ describe("swap", async () => {
 
   it("Is initialized!", async () => {
     // Add your test here.
-    const rawAmount = parseUnits(tokenPrice.toString(), decimals).toNumber();
+    const rawAmount = toRawAmount(tokenPrice, decimals);
     await program.methods
       .initInstruction(new anchor.BN(rawAmount))
       .accounts({
-        poolConfigAccount: poolConfigAccount,
-        poolNativeAccount: poolNativeAccount,
-        poolTokenAccount: poolTokenAccount,
         tokenMintAddress: mintAddress,
         authority: authority.publicKey,
         masterAuthority: masterAuthority.publicKey,
-        tokenProgram: TOKEN_PROGRAM_ID,
-        systemProgram: anchor.web3.SystemProgram.programId,
-        rent: anchor.web3.SYSVAR_RENT_PUBKEY,
       })
       .rpc();
 
-    const poolConfigAccountData = await program.account.poolConfigAccount.fetch(
-      poolConfigAccount
-    );
+    const poolConfigAccountData =
+      await program.account.poolConfigAccount.fetch(poolConfigAccount);
     assert.equal(Number(poolConfigAccountData.tokenPrice), rawAmount);
     assert.equal(
       poolConfigAccountData.tokenMintAddress.toString(),
-      mintAddress.toString()
+      mintAddress.toString(),
     );
     assert.equal(
       poolConfigAccountData.poolTokenAccount.toString(),
-      poolTokenAccount.toString()
+      poolTokenAccount.toString(),
     );
 
     assert.equal(
       poolConfigAccountData.poolNativeAccount.toString(),
-      poolNativeAccount.toString()
+      poolNativeAccount.toString(),
     );
   });
 
@@ -145,14 +144,10 @@ describe("swap", async () => {
       sig = await program.methods
         .addLiquidInstruction(new anchor.BN(rawAmount))
         .accounts({
-          poolConfigAccount: poolConfigAccount,
-          poolTokenAccount: poolTokenAccount,
           tokenMintAddress: mintAddress,
           authority: authority.publicKey,
           depositorTokenAccount: associatedAccount,
           depositor: authority.publicKey, // reuse authority as a depositor to liquid pool
-          tokenProgram: TOKEN_PROGRAM_ID,
-          systemProgram: anchor.web3.SystemProgram.programId,
         })
         .rpc();
     } catch (error) {
@@ -165,21 +160,14 @@ describe("swap", async () => {
 
   it("Add liquid", async () => {
     // add liquid amount
-    const rawAmount = parseUnits(
-      addLiquidAmount.toString(),
-      decimals
-    ).toNumber();
+    const rawAmount = toRawAmount(addLiquidAmount, decimals);
     await program.methods
       .addLiquidInstruction(new anchor.BN(rawAmount))
       .accounts({
-        poolConfigAccount: poolConfigAccount,
-        poolTokenAccount: poolTokenAccount,
         tokenMintAddress: mintAddress,
         authority: authority.publicKey,
         depositorTokenAccount: associatedAccount,
         depositor: authority.publicKey, // reuse authority as a depositor to liquid pool
-        tokenProgram: TOKEN_PROGRAM_ID,
-        systemProgram: anchor.web3.SystemProgram.programId,
       })
       .rpc();
     const info = await getAccount(connection, poolTokenAccount);
@@ -190,23 +178,14 @@ describe("swap", async () => {
     await program.methods
       .swapToken(new anchor.BN(swapSolValue * anchor.web3.LAMPORTS_PER_SOL))
       .accounts({
-        poolConfigAccount: poolConfigAccount,
-        poolTokenAccount: poolTokenAccount,
-        poolNativeAccount: poolNativeAccount,
         tokenMintAddress: mintAddress,
         authority: authority.publicKey,
-        userTokenAccount: userTokenAccount,
         user: user.publicKey,
-        tokenProgram: TOKEN_PROGRAM_ID,
-        systemProgram: anchor.web3.SystemProgram.programId,
       })
       .signers([user])
       .rpc();
     const userTokenBalance = await getAccount(connection, userTokenAccount);
-    const rawTokenPrice = parseUnits(
-      tokenPrice.toString(),
-      decimals
-    ).toNumber();
+    const rawTokenPrice = toRawAmount(tokenPrice, decimals);
     const tokenReceive =
       (rawTokenPrice * swapSolValue * anchor.web3.LAMPORTS_PER_SOL) /
       anchor.web3.LAMPORTS_PER_SOL;
@@ -217,16 +196,11 @@ describe("swap", async () => {
     await program.methods
       .updateConfigInstruction(false)
       .accounts({
-        poolConfigAccount: poolConfigAccount,
         tokenMintAddress: mintAddress,
-        authority: authority.publicKey,
-        tokenProgram: TOKEN_PROGRAM_ID,
-        systemProgram: anchor.web3.SystemProgram.programId,
       })
       .rpc();
-    const poolConfigAccountData = await program.account.poolConfigAccount.fetch(
-      poolConfigAccount
-    );
+    const poolConfigAccountData =
+      await program.account.poolConfigAccount.fetch(poolConfigAccount);
     assert.equal(poolConfigAccountData.isActive, false);
   });
 
@@ -235,12 +209,10 @@ describe("swap", async () => {
     try {
       sig = await program.methods
         .updateConfigInstruction(false)
-        .accounts({
+        .accountsPartial({
           poolConfigAccount: poolConfigAccount,
-          tokenMintAddress: mintAddress,
           authority: user.publicKey,
-          tokenProgram: TOKEN_PROGRAM_ID,
-          systemProgram: anchor.web3.SystemProgram.programId,
+          tokenMintAddress: mintAddress,
         })
         .signers([user])
         .rpc();
@@ -256,15 +228,9 @@ describe("swap", async () => {
       sig = await program.methods
         .swapToken(new anchor.BN(swapSolValue * anchor.web3.LAMPORTS_PER_SOL))
         .accounts({
-          poolConfigAccount: poolConfigAccount,
-          poolTokenAccount: poolTokenAccount,
-          poolNativeAccount: poolNativeAccount,
           tokenMintAddress: mintAddress,
           authority: authority.publicKey,
-          userTokenAccount: userTokenAccount,
           user: user.publicKey,
-          tokenProgram: TOKEN_PROGRAM_ID,
-          systemProgram: anchor.web3.SystemProgram.programId,
         })
         .signers([user])
         .rpc();
@@ -281,12 +247,10 @@ describe("swap", async () => {
     try {
       sig = await program.methods
         .updateConfigInstruction(true)
-        .accounts({
+        .accountsPartial({
           poolConfigAccount: poolConfigAccount,
-          tokenMintAddress: mintAddress,
           authority: user.publicKey,
-          tokenProgram: TOKEN_PROGRAM_ID,
-          systemProgram: anchor.web3.SystemProgram.programId,
+          tokenMintAddress: mintAddress,
         })
         .signers([user])
         .rpc();
@@ -300,16 +264,11 @@ describe("swap", async () => {
     await program.methods
       .updateConfigInstruction(true)
       .accounts({
-        poolConfigAccount: poolConfigAccount,
         tokenMintAddress: mintAddress,
-        authority: authority.publicKey,
-        tokenProgram: TOKEN_PROGRAM_ID,
-        systemProgram: anchor.web3.SystemProgram.programId,
       })
       .rpc();
-    const poolConfigAccountData = await program.account.poolConfigAccount.fetch(
-      poolConfigAccount
-    );
+    const poolConfigAccountData =
+      await program.account.poolConfigAccount.fetch(poolConfigAccount);
     assert.equal(poolConfigAccountData.isActive, true);
   });
 
@@ -319,29 +278,20 @@ describe("swap", async () => {
     await program.methods
       .swapToken(new anchor.BN(swapSolValue * anchor.web3.LAMPORTS_PER_SOL))
       .accounts({
-        poolConfigAccount: poolConfigAccount,
-        poolTokenAccount: poolTokenAccount,
-        poolNativeAccount: poolNativeAccount,
         tokenMintAddress: mintAddress,
         authority: authority.publicKey,
-        userTokenAccount: userTokenAccount,
         user: user.publicKey,
-        tokenProgram: TOKEN_PROGRAM_ID,
-        systemProgram: anchor.web3.SystemProgram.programId,
       })
       .signers([user])
       .rpc();
     const userTokenBalance = await getAccount(connection, userTokenAccount);
-    const rawTokenPrice = parseUnits(
-      tokenPrice.toString(),
-      decimals
-    ).toNumber();
+    const rawTokenPrice = toRawAmount(tokenPrice, decimals);
     const tokenReceive =
       (rawTokenPrice * swapSolValue * anchor.web3.LAMPORTS_PER_SOL) /
       anchor.web3.LAMPORTS_PER_SOL;
     assert.equal(
       Number(userTokenBalance.amount) - Number(beforeBalance),
-      tokenReceive
+      tokenReceive,
     );
   });
 
@@ -352,15 +302,9 @@ describe("swap", async () => {
       sig = await program.methods
         .swapToken(new anchor.BN(userBalance + 1))
         .accounts({
-          poolConfigAccount: poolConfigAccount,
-          poolTokenAccount: poolTokenAccount,
-          poolNativeAccount: poolNativeAccount,
           tokenMintAddress: mintAddress,
           authority: authority.publicKey,
-          userTokenAccount: userTokenAccount,
           user: user.publicKey,
-          tokenProgram: TOKEN_PROGRAM_ID,
-          systemProgram: anchor.web3.SystemProgram.programId,
         })
         .signers([user])
         .rpc();
@@ -378,21 +322,12 @@ describe("swap", async () => {
     // add liquid amount
     let sig: string | null;
     try {
-      const rawAmount = parseUnits(
-        addLiquidAmount.toString(),
-        decimals
-      ).toNumber();
+      const rawAmount = toRawAmount(addLiquidAmount, decimals);
       sig = await program.methods
         .withdrawTokenInstruction(new anchor.BN(rawAmount - 100))
-        .accounts({
-          poolConfigAccount: poolConfigAccount,
-          poolTokenAccount: poolTokenAccount,
-          tokenMintAddress: mintAddress,
-          masterAuthorityTokenAccount: userTokenAccount,
+        .accountsPartial({
           masterAuthority: user.publicKey,
-          authority: authority.publicKey,
-          tokenProgram: TOKEN_PROGRAM_ID,
-          systemProgram: anchor.web3.SystemProgram.programId,
+          tokenMintAddress: mintAddress,
         })
         .signers([user])
         .rpc();
@@ -408,21 +343,15 @@ describe("swap", async () => {
     // add liquid amount
     let sig: string | null;
     try {
-      const rawAmount = parseUnits(
-        addLiquidAmount.toString() + 1,
-        decimals
-      ).toNumber();
+      // NB: was previously `addLiquidAmount.toString() + 1`, a string
+      // concatenation bug that produced an amount an order of magnitude too
+      // large instead of "one unit past what's available".
+      const rawAmount = toRawAmount(addLiquidAmount + 1, decimals);
       sig = await program.methods
         .withdrawTokenInstruction(new anchor.BN(rawAmount))
-        .accounts({
-          poolConfigAccount: poolConfigAccount,
-          poolTokenAccount: poolTokenAccount,
-          tokenMintAddress: mintAddress,
-          masterAuthorityTokenAccount: masterAuthorityTokenAccount,
+        .accountsPartial({
           masterAuthority: masterAuthority.publicKey,
-          authority: authority.publicKey,
-          tokenProgram: TOKEN_PROGRAM_ID,
-          systemProgram: anchor.web3.SystemProgram.programId,
+          tokenMintAddress: mintAddress,
         })
         .signers([masterAuthority])
         .rpc();
@@ -436,24 +365,15 @@ describe("swap", async () => {
 
   it("Withdraw token", async () => {
     // add liquid amount
-    const rawAmount = parseUnits(
-      withdrawAmount.toString(),
-      decimals
-    ).toNumber();
+    const rawAmount = toRawAmount(withdrawAmount, decimals);
 
     const poolBalanceBefore = (await getAccount(connection, poolTokenAccount))
       .amount;
     await program.methods
       .withdrawTokenInstruction(new anchor.BN(rawAmount))
-      .accounts({
-        poolConfigAccount: poolConfigAccount,
-        poolTokenAccount: poolTokenAccount,
-        tokenMintAddress: mintAddress,
-        masterAuthorityTokenAccount: masterAuthorityTokenAccount,
+      .accountsPartial({
         masterAuthority: masterAuthority.publicKey,
-        authority: authority.publicKey,
-        tokenProgram: TOKEN_PROGRAM_ID,
-        systemProgram: anchor.web3.SystemProgram.programId,
+        tokenMintAddress: mintAddress,
       })
       .signers([masterAuthority])
       .rpc();
@@ -464,7 +384,7 @@ describe("swap", async () => {
     ).amount;
     assert.equal(
       Number(poolBalanceBefore) - Number(poolBalanceAfter),
-      rawAmount
+      rawAmount,
     );
     assert.equal(Number(masterAuthorityTokenBalanceAfter), rawAmount);
   });
@@ -477,15 +397,9 @@ describe("swap", async () => {
     ).amount;
     await program.methods
       .drainTokenInstruction()
-      .accounts({
-        poolConfigAccount: poolConfigAccount,
-        poolTokenAccount: poolTokenAccount,
-        tokenMintAddress: mintAddress,
-        masterAuthorityTokenAccount: masterAuthorityTokenAccount,
+      .accountsPartial({
         masterAuthority: masterAuthority.publicKey,
-        authority: authority.publicKey,
-        tokenProgram: TOKEN_PROGRAM_ID,
-        systemProgram: anchor.web3.SystemProgram.programId,
+        tokenMintAddress: mintAddress,
       })
       .signers([masterAuthority])
       .rpc();
@@ -498,7 +412,7 @@ describe("swap", async () => {
     assert.equal(
       Number(masterAuthorityTokenBalanceAfter) -
         Number(masterAuthorityTokenBalanceBefore),
-      Number(poolBalanceBefore)
+      Number(poolBalanceBefore),
     );
   });
 
@@ -509,16 +423,11 @@ describe("swap", async () => {
     try {
       sig = await program.methods
         .withdrawNativeInstruction(
-          new anchor.BN(0.01 * anchor.web3.LAMPORTS_PER_SOL)
+          new anchor.BN(0.01 * anchor.web3.LAMPORTS_PER_SOL),
         )
-        .accounts({
-          poolConfigAccount: poolConfigAccount,
-          poolNativeAccount: poolNativeAccount,
-          tokenMintAddress: mintAddress,
+        .accountsPartial({
           masterAuthority: user.publicKey,
-          authority: authority.publicKey,
-          tokenProgram: TOKEN_PROGRAM_ID,
-          systemProgram: anchor.web3.SystemProgram.programId,
+          tokenMintAddress: mintAddress,
         })
         .signers([user])
         .rpc();
@@ -535,16 +444,11 @@ describe("swap", async () => {
     try {
       sig = await program.methods
         .withdrawNativeInstruction(
-          new anchor.BN(10 * anchor.web3.LAMPORTS_PER_SOL)
+          new anchor.BN(10 * anchor.web3.LAMPORTS_PER_SOL),
         )
-        .accounts({
-          poolConfigAccount: poolConfigAccount,
-          poolNativeAccount: poolNativeAccount,
-          tokenMintAddress: mintAddress,
+        .accountsPartial({
           masterAuthority: masterAuthority.publicKey,
-          authority: authority.publicKey,
-          tokenProgram: TOKEN_PROGRAM_ID,
-          systemProgram: anchor.web3.SystemProgram.programId,
+          tokenMintAddress: mintAddress,
         })
         .signers([masterAuthority])
         .rpc();
@@ -558,43 +462,33 @@ describe("swap", async () => {
   it("Withdraw native", async () => {
     // add liquid amount
     const masterAuthorityBalanceBefore = await connection.getBalance(
-      masterAuthority.publicKey
+      masterAuthority.publicKey,
     );
     await program.methods
       .withdrawNativeInstruction(
-        new anchor.BN(0.5 * anchor.web3.LAMPORTS_PER_SOL)
+        new anchor.BN(0.5 * anchor.web3.LAMPORTS_PER_SOL),
       )
-      .accounts({
-        poolConfigAccount: poolConfigAccount,
-        poolNativeAccount: poolNativeAccount,
-        tokenMintAddress: mintAddress,
+      .accountsPartial({
         masterAuthority: masterAuthority.publicKey,
-        authority: authority.publicKey,
-        tokenProgram: TOKEN_PROGRAM_ID,
-        systemProgram: anchor.web3.SystemProgram.programId,
+        tokenMintAddress: mintAddress,
       })
       .signers([masterAuthority])
       .rpc();
     const masterAuthorityBalanceAfter = await connection.getBalance(
-      masterAuthority.publicKey
+      masterAuthority.publicKey,
     );
     assert.equal(
       masterAuthorityBalanceBefore + 0.5 * anchor.web3.LAMPORTS_PER_SOL,
-      masterAuthorityBalanceAfter
+      masterAuthorityBalanceAfter,
     );
   });
 
   it("Drain Native", async () => {
     await program.methods
       .drainNativeInstruction()
-      .accounts({
-        poolConfigAccount: poolConfigAccount,
-        poolNativeAccount: poolNativeAccount,
-        tokenMintAddress: mintAddress,
+      .accountsPartial({
         masterAuthority: masterAuthority.publicKey,
-        authority: authority.publicKey,
-        tokenProgram: TOKEN_PROGRAM_ID,
-        systemProgram: anchor.web3.SystemProgram.programId,
+        tokenMintAddress: mintAddress,
       })
       .signers([masterAuthority])
       .rpc();
