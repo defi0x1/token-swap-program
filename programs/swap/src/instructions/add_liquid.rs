@@ -1,11 +1,9 @@
 use anchor_lang::prelude::*;
-use anchor_spl::token::{ Mint, Token, TokenAccount };
+use anchor_spl::token::{Mint, Token, TokenAccount};
 
-use crate::constants::{
-    POOL_CONFIG_ACCOUNT_SEED,
-    POOL_TOKEN_ACCOUNT_SEED,
-};
+use crate::constants::{POOL_CONFIG_ACCOUNT_SEED, POOL_TOKEN_ACCOUNT_SEED};
 use crate::error::CustomError;
+use crate::events::AddLiquidEvent;
 use crate::state::*;
 use crate::utils::*;
 
@@ -51,7 +49,7 @@ pub struct AddLiquid<'info> {
 
 pub fn handler_add_liquid<'info>(
     ctx: Context<'_, '_, '_, 'info, AddLiquid<'info>>,
-    amount: u64
+    amount: u64,
 ) -> Result<()> {
     transfer_token_to_account(
         ctx.accounts.depositor_token_account.to_account_info(),
@@ -59,7 +57,14 @@ pub fn handler_add_liquid<'info>(
         ctx.accounts.depositor.to_account_info(),
         amount,
         ctx.accounts.token_program.to_account_info(),
-        None
+        None,
     )?;
+
+    emit!(AddLiquidEvent {
+        pool_config_account: ctx.accounts.pool_config_account.key(),
+        depositor: ctx.accounts.depositor.key(),
+        amount,
+    });
+
     Ok(())
 }

@@ -16,4 +16,7 @@ pub enum CustomError {
 
     #[msg("without withdraw permission")]
     WithdrawPermission,
+
+    #[msg("math overflow")]
+    MathOverflow,
 }

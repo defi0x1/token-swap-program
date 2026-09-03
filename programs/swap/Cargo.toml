@@ -13,9 +13,39 @@ no-entrypoint = []
 no-idl = []
 no-log-ix-name = []
 cpi = ["no-entrypoint"]
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
 default = []
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
+
 [dependencies]
-anchor-lang = {version="0.27.0", features=["init-if-needed"]}
-anchor-spl = "0.27.0"
-bytemuck = "1.11.0"
+anchor-lang = {version="0.32.1", features=["init-if-needed"]}
+# anchor-spl's `token::mint = ...` / `token::authority = ...` account
+# constraints are implemented on top of its token_interface (Token-2022)
+# machinery even when only the classic Token program is used, so the
+# token_2022 default feature can't be disabled here.
+anchor-spl = "0.32.1"
+bytemuck = "1.25"
+# anchor-lang 0.32 no longer re-exports LAMPORTS_PER_SOL under
+# anchor_lang::solana_program::native_token; pull the constant directly.
+solana-native-token = "2.3.0"
+
+# blake3 >=1.8 (pulled in transitively via solana-program) depends on
+# digest 0.11 / crypto-common 0.2, which require the edition2024 cargo
+# feature that the Solana SBF build toolchain does not support. Pin to the
+# last release on the digest 0.10 line so `anchor build` can compile.
+blake3 = "=1.6.1"
+# zeroize_derive 1.5 (pulled in transitively via solana-zk-sdk's
+# curve25519-dalek, itself required by spl-associated-token-account's hard
+# dependency on spl-token-2022) needs edition2024 for the same reason. Pin
+# zeroize/zeroize_derive to the last release pair that doesn't.
+zeroize = "=1.7.0"
+zeroize_derive = "=1.4.2"
+# indexmap 2.14 (pulled in via toml_edit, a build-time dependency of
+# borsh-derive/proc-macro-crate) is edition2024 as well.
+indexmap = "=2.11.4"
+unicode-segmentation = "=1.12.0"

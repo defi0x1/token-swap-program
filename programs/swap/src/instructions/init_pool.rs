@@ -1,13 +1,11 @@
 use crate::constants::{
-    POOL_TOKEN_ACCOUNT_SEED,
-    POOL_CONFIG_ACCOUNT_SEED,
-    POOL_NATIVE_ACCOUNT_SEED,
+    POOL_CONFIG_ACCOUNT_SEED, POOL_NATIVE_ACCOUNT_SEED, POOL_TOKEN_ACCOUNT_SEED,
 };
-use crate::state::*;
 use crate::error::*;
+use crate::state::*;
 
 use anchor_lang::prelude::*;
-use anchor_spl::token::{ Mint, Token, TokenAccount };
+use anchor_spl::token::{Mint, Token, TokenAccount};
 
 #[derive(Accounts)]
 #[instruction()]
@@ -65,13 +63,13 @@ pub struct Initialize<'info> {
 
 pub fn handler_init<'info>(
     ctx: Context<'_, '_, '_, 'info, Initialize<'info>>,
-    token_price: u64
+    token_price: u64,
 ) -> Result<()> {
     let pool_config_account = &mut ctx.accounts.pool_config_account;
     pool_config_account.token_price = token_price;
-    pool_config_account.pool_config_account_bump = *ctx.bumps.get("pool_config_account").unwrap();
-    pool_config_account.pool_token_account_bump = *ctx.bumps.get("pool_token_account").unwrap();
-    let pool_native_account_bump = *ctx.bumps.get("pool_native_account").unwrap();
+    pool_config_account.pool_config_account_bump = ctx.bumps.pool_config_account;
+    pool_config_account.pool_token_account_bump = ctx.bumps.pool_token_account;
+    let pool_native_account_bump = ctx.bumps.pool_native_account;
     pool_config_account.pool_native_account_bump = pool_native_account_bump;
     pool_config_account.token_mint_address = ctx.accounts.token_mint_address.key();
     pool_config_account.pool_token_account = ctx.accounts.pool_token_account.key();
@@ -80,7 +78,8 @@ pub fn handler_init<'info>(
     pool_config_account.authority = ctx.accounts.authority.key();
     pool_config_account.is_active = true;
 
-    ctx.accounts.create_native_account_vault(pool_native_account_bump)?;
+    ctx.accounts
+        .create_native_account_vault(pool_native_account_bump)?;
     Ok(())
 }
 
@@ -89,30 +88,28 @@ impl<'info> Initialize<'info> {
         let authority_key = self.authority.key();
         let mint_address = self.token_mint_address.key();
         let pool_config_account_key = self.pool_config_account.key();
-        let signers_seeds = &[
-            &[
-                POOL_NATIVE_ACCOUNT_SEED,
-                authority_key.as_ref(),
-                mint_address.as_ref(),
-                pool_config_account_key.as_ref(),
-                bytemuck::bytes_of(&pool_native_account_bump),
-            ][..],
-        ];
+        let signers_seeds = &[&[
+            POOL_NATIVE_ACCOUNT_SEED,
+            authority_key.as_ref(),
+            mint_address.as_ref(),
+            pool_config_account_key.as_ref(),
+            bytemuck::bytes_of(&pool_native_account_bump),
+        ][..]];
         let lamports = self.rent.minimum_balance(0);
         anchor_lang::solana_program::program::invoke_signed(
             &anchor_lang::solana_program::system_instruction::create_account(
                 self.authority.key,
                 self.pool_native_account.key,
                 lamports,
-                0 as u64,
-                &self.system_program.key()
+                0_u64,
+                &self.system_program.key(),
             ),
             &[
                 self.authority.to_account_info(),
                 self.pool_native_account.to_account_info(),
                 self.system_program.to_account_info(),
             ],
-            signers_seeds
+            signers_seeds,
         )?;
         Ok(())
     }

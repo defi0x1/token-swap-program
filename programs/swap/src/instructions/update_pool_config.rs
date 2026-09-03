@@ -1,10 +1,10 @@
 use crate::constants::POOL_CONFIG_ACCOUNT_SEED;
 
-use crate::state::*;
 use crate::error::*;
+use crate::state::*;
 
 use anchor_lang::prelude::*;
-use anchor_spl::token::{ Mint, Token };
+use anchor_spl::token::{Mint, Token};
 
 #[derive(Accounts)]
 #[instruction()]
@@ -32,9 +32,9 @@ pub struct UpdateConfig<'info> {
 
 pub fn handler_update_config<'info>(
     ctx: Context<'_, '_, '_, 'info, UpdateConfig<'info>>,
-    disable: bool
+    is_active: bool,
 ) -> Result<()> {
     let config_account = &mut ctx.accounts.pool_config_account;
-    config_account.is_active = disable;
+    config_account.is_active = is_active;
     Ok(())
 }

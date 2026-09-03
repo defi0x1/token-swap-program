@@ -15,10 +15,9 @@ pub struct PoolConfigAccount {
 }
 
 impl PoolConfigAccount {
-    pub const LEN: usize =
-        8 + //
+    pub const LEN: usize = 8 + //
         1 + // boolean
-        1 * 3 + // u8
-        8 * 1 + // u64
+        3 + // u8
+        8 + // u64
         5 * 32; // Pubkey
 }

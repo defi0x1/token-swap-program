@@ -1,16 +1,15 @@
 use crate::constants::{
-    POOL_TOKEN_ACCOUNT_SEED,
-    POOL_CONFIG_ACCOUNT_SEED,
-    POOL_NATIVE_ACCOUNT_SEED,
+    POOL_CONFIG_ACCOUNT_SEED, POOL_NATIVE_ACCOUNT_SEED, POOL_TOKEN_ACCOUNT_SEED,
 };
-use crate::state::*;
 use crate::error::*;
+use crate::events::SwapEvent;
+use crate::state::*;
 use crate::utils::*;
 
 use anchor_lang::prelude::*;
-use anchor_lang::solana_program::native_token::LAMPORTS_PER_SOL;
 use anchor_spl::associated_token::AssociatedToken;
-use anchor_spl::token::{ Mint, Token, TokenAccount };
+use anchor_spl::token::{Mint, Token, TokenAccount};
+use solana_native_token::LAMPORTS_PER_SOL;
 
 #[derive(Accounts)]
 #[instruction(lamport_amount: u64)]
@@ -71,12 +70,20 @@ pub struct SwapToken<'info> {
 
 pub fn handler_swap_token<'info>(
     ctx: Context<'_, '_, '_, 'info, SwapToken<'info>>,
-    lamport_amount: u64
+    lamport_amount: u64,
 ) -> Result<()> {
     let token_price = ctx.accounts.pool_config_account.token_price;
-    let token_amount = (token_price * lamport_amount) / LAMPORTS_PER_SOL;
+    let token_amount = calculate_token_amount(token_price, lamport_amount, LAMPORTS_PER_SOL)?;
     ctx.accounts.transfer_sol(lamport_amount)?;
     ctx.accounts.transfer_token(token_amount)?;
+
+    emit!(SwapEvent {
+        pool_config_account: ctx.accounts.pool_config_account.key(),
+        user: ctx.accounts.user.key(),
+        lamport_amount,
+        token_amount,
+    });
+
     Ok(())
 }
 
@@ -87,7 +94,7 @@ impl<'info> SwapToken<'info> {
             self.pool_native_account.to_account_info(),
             lamports_amount,
             self.system_program.to_account_info(),
-            None
+            None,
         )?;
         Ok(())
     }
@@ -96,21 +103,19 @@ impl<'info> SwapToken<'info> {
         let authority = self.authority.key();
         let mint = self.token_mint_address.key();
         let pool_config_account_bump = self.pool_config_account.pool_config_account_bump;
-        let seeds = &[
-            &[
-                POOL_CONFIG_ACCOUNT_SEED,
-                authority.as_ref(),
-                mint.as_ref(),
-                bytemuck::bytes_of(&pool_config_account_bump),
-            ][..],
-        ];
+        let seeds = &[&[
+            POOL_CONFIG_ACCOUNT_SEED,
+            authority.as_ref(),
+            mint.as_ref(),
+            bytemuck::bytes_of(&pool_config_account_bump),
+        ][..]];
         transfer_token_to_account(
             self.pool_token_account.to_account_info(),
             self.user_token_account.to_account_info(),
             self.pool_config_account.to_account_info(),
             token_amount,
             self.token_program.to_account_info(),
-            Some(seeds)
+            Some(seeds),
         )?;
 
         Ok(())
